@@ -1,9 +1,26 @@
 # Linkpick
 
-Linkpick is a link chooser for [Omarchy](https://omarchy.org) (Hyprland).
+**Every link, opened in the right place.**
 
-When something opens an `http(s)` URL, you get a chooser — or a remembered
-host rule — instead of always landing in the default browser.
+Linkpick is a link chooser for [Omarchy](https://omarchy.org). Out of the box,
+every link you click goes to the same browser: a YouTube link from Discord, a
+work doc from the terminal, a GitHub link inside a Chrome app window. Linkpick
+asks where it should go instead, and learns your answer.
+
+- **Open each link where it belongs.** Send it to a web app (YouTube, X,
+  Discord, WhatsApp), your browser, a private window, any Chrome profile, or
+  copy it.
+- **Teach it once.** Choose *Just once*, or *Always* / *Prefer* for that site
+  and it opens there without asking from then on (an *Always* rule wins when
+  both match). Rules cover subdomains too.
+- **Catches links from everywhere.** `xdg-open`, Electron apps, portal
+  callers, and cross-site clicks inside Chrome `--app` / PWA windows.
+- **Cleaner URLs.** Expands common short links and strips `utm_*`, `fbclid`,
+  `gclid` and similar trackers before opening.
+- **One click away.** A bar icon toggles interception, asking, and tracker
+  stripping, and opens the URL on your clipboard.
+- **Private stays private.** Links opened in a private window are never
+  written to history.
 
 Linkpick is an independent Omarchy tool inspired by LinkSheet for Android
 (https://github.com/LinkSheet/LinkSheet). It is not affiliated with it.
@@ -22,24 +39,33 @@ The settings panel:
 
 ## Install
 
-Omarchy clones this repository into your plugin directory and enables the
-bar widget. It does **not** run any install hook, so you still need the
-second step below to hook Linkpick into `xdg-open`, mime defaults, and
-Chromium/Chrome app windows.
-
 ```bash
 omarchy plugin add https://github.com/phiberr/omarchy-linkpick.git --enable
+omarchy bar move io.github.phiberr.linkpick --section right
 ```
 
 `omarchy plugin add` warns that plugins run unsandboxed inside the long-lived
 Omarchy shell, then clones this repo into
-`~/.config/omarchy/plugins/io.github.phiberr.linkpick/`.
+`~/.config/omarchy/plugins/io.github.phiberr.linkpick/`. Omarchy runs no
+install hook, so link handling is not touched yet.
 
-### Wire up link handling
+### Finish setup from the bar
 
-The following command changes your user-level link handling. Review it and
-run it only if you want Linkpick to intercept `http(s)` opens. It does not
-use `sudo`, but it will:
+Until link handling is set up, the Linkpick bar icon shows in the urgent
+color. Click it: the panel lists what setup changes, with a **Set up link
+handling** button. Nothing changes until you click it. Then restart
+Chromium/Chrome (and any `--app` / PWA windows such as X or YouTube) so the
+extension loads, and log out and back in once so the `xdg-open` wrapper
+takes effect.
+
+After an `omarchy plugin update` that brings newer helper files, the icon
+asks again and the panel offers **Update link handling**. **Undo setup** at
+the bottom of the panel reverses everything below and keeps the plugin on
+the bar.
+
+### What setup changes
+
+Setup does not use `sudo`, but it will:
 
 - Install wrappers at `~/.local/bin/xdg-open` and
   `~/.local/bin/omarchy-cmd-default-browser` (shadowing the system
@@ -63,16 +89,15 @@ use `sudo`, but it will:
 - Otherwise leave an existing Linkpick config alone, or install the default
   handlers if neither config exists
 
+To run setup from a terminal instead of the panel:
+
 ```bash
 ~/.config/omarchy/plugins/io.github.phiberr.linkpick/bin/omarchy-linkpick install
-omarchy bar move io.github.phiberr.linkpick --section right
 ```
 
-Restart Chromium/Chrome (and any `--app` / PWA windows such as X or YouTube)
-so the extension loads. Log out and back in once so `environment.d` puts
-`~/.local/bin` ahead of `/usr/bin` and the `xdg-open` wrapper takes effect.
-
-Until then:
+Until you log out and back in, `/usr/bin/xdg-open` still comes first on
+`PATH`; apps that resolve links through the mime defaults already reach
+Linkpick. To test right away:
 
 ```bash
 ~/.local/bin/xdg-open 'https://example.com'
@@ -111,7 +136,7 @@ omarchy-linkpick handlers          # includes Chrome profiles
 omarchy-linkpick status
 omarchy-linkpick doctor
 omarchy-linkpick install
-omarchy-linkpick uninstall
+omarchy-linkpick uninstall [--keep-plugin]
 ```
 
 User config (not in this repository): `~/.config/omarchy-linkpick/config.json`
@@ -173,6 +198,24 @@ installed Linkpick.
 
 ## Changelog
 
+### 0.4.0
+
+- Omarchy 4.5 / 4.6+ (Qt 6.12): the settings panel uses `Commons.Color`, so
+  Qt's own `Color` type no longer breaks its fallback color.
+- The bar icon keeps taking clicks while interception is off (its state
+  property no longer shadows `Item.enabled`).
+- Left/right bars: the open-panel mark follows the icon along the bar, and
+  the panel joins the bar's panel switching.
+- One-click setup: until link handling is wired up, the bar icon asks for
+  attention and the panel lists what setup changes, with a **Set up link
+  handling** button. It offers **Update link handling** when a plugin update
+  brings newer helper files, and **Undo setup** to reverse it.
+- `status` reports `setup` (`missing`, `outdated`, `ok`) and `path_ok`;
+  `doctor` prints the setup state.
+- `uninstall --keep-plugin` restores link handling but leaves the plugin
+  directory, so the panel can undo setup without removing itself.
+- Rewritten marketplace description and README introduction.
+
 ### 0.3.2
 
 - `install` also points `mimeapps.list` http(s) at Linkpick so Electron apps
@@ -203,6 +246,9 @@ it restores the handlers recorded at install (for example
 recorded. It leaves your `~/.config/omarchy-linkpick/config.json` and click
 history in place, and does not delete a previous LinkSheet config or history
 if those still exist under the old paths.
+
+**Undo setup** in the bar panel runs `uninstall --keep-plugin`: the same
+restore, but the plugin stays installed and on the bar.
 
 ```bash
 omarchy-linkpick uninstall

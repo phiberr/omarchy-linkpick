@@ -37,8 +37,18 @@ STUB
 printf '#!/usr/bin/env bash\nexit 0\n' >"$T/stub/omarchy"
 chmod +x "$T/stub/"*
 
-export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_STATE_HOME="$T/home/.local/state"
+export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_STATE_HOME="$T/home/.local/state" \
+  XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache"
 export PATH="$T/stub:$PATH"
+
+# install/uninstall write and rm -rf under these. A session that exports one we
+# forgot to override would point them at the real home, so refuse to run.
+for var in HOME XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME; do
+  case "${!var}" in
+    "$T"/*|"$T") ;;
+    *) echo "refusing to run: $var=${!var} is outside the test directory" >&2; exit 1 ;;
+  esac
+done
 unset OMARCHY_LINKPICK_WRAP
 LP="$T/repo/bin/omarchy-linkpick"
 HIST="$XDG_STATE_HOME/omarchy-linkpick/history.json"
@@ -150,6 +160,35 @@ MIME
 "$LP" install >/dev/null
 check "http(s) lines go into [Default Applications] when [Added Associations] is last" \
   "https_in_default '$HOME/.config/mimeapps.list'"
+
+echo "# 6. Setup state for the bar panel's one-click setup"
+setup_of() { "$LP" status | jq -r .setup; }
+reset
+"$LP" uninstall --keep-plugin >/dev/null
+check "status reports setup=missing before install" "[[ \$(setup_of) == missing ]]"
+check "status reports path_ok as a boolean" "[[ \$(\"$LP\" status | jq -r '.path_ok | type') == boolean ]]"
+"$LP" install >/dev/null
+check "status reports setup=ok after install" "[[ \$(setup_of) == ok ]]"
+echo '# changed' >>"$T/repo/wrappers/xdg-open"
+check "status reports setup=outdated when a plugin file changed" "[[ \$(setup_of) == outdated ]]"
+"$LP" install >/dev/null
+check "re-running install clears outdated" "[[ \$(setup_of) == ok ]]"
+chrome_mime "$HOME/.config/mimeapps.list"
+check "status reports setup=missing when a browser takes back mimeapps.list" "[[ \$(setup_of) == missing ]]"
+"$LP" install >/dev/null
+sed -i '/^x-scheme-handler\/http=/d' "$HOME/.config/hyprland-mimeapps.list"
+check "status reports setup=missing when the http line is gone" "[[ \$(setup_of) == missing ]]"
+"$LP" install >/dev/null
+check "re-running install restores setup=ok" "[[ \$(setup_of) == ok ]]"
+PLUGIN_PATH="$XDG_CONFIG_HOME/omarchy/plugins/io.github.phiberr.linkpick"
+"$LP" uninstall --keep-plugin >/dev/null
+check "uninstall --keep-plugin leaves the plugin directory" "[[ -f '$PLUGIN_PATH/manifest.json' ]]"
+check "uninstall --keep-plugin removes the desktop entry" "[[ ! -e '$HOME/.local/share/applications/omarchy-linkpick.desktop' ]]"
+check "status reports setup=missing after uninstall --keep-plugin" "[[ \$(setup_of) == missing ]]"
+"$LP" install >/dev/null
+"$LP" uninstall >/dev/null
+check "plain uninstall still removes the plugin directory" "[[ ! -e '$PLUGIN_PATH' ]]"
+check "uninstall rejects unknown flags" "! \"$LP\" uninstall --bogus >/dev/null 2>&1"
 
 echo "# $pass passed, $fail failed"
 (( fail == 0 ))
