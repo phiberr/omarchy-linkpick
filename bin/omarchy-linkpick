@@ -859,14 +859,23 @@ uninstall_files() {
 # uninstall), "outdated" when the installed copies differ from the plugin's
 # files (an `omarchy plugin update` does not re-run install), else "ok".
 setup_state() {
-  local bin="$HOME/.local/bin" src pair from to
+  local bin="$HOME/.local/bin" src pair from to list scheme
   if [[ ! -x $bin/omarchy-linkpick \
-        || ! -f $HOME/.local/share/applications/omarchy-linkpick.desktop ]] \
-     || ! grep -qx 'x-scheme-handler/https=omarchy-linkpick.desktop' \
-          "$HOME/.config/hyprland-mimeapps.list" 2>/dev/null; then
+        || ! -f $HOME/.local/share/applications/omarchy-linkpick.desktop ]]; then
     echo missing
     return
   fi
+  # install points both schemes at Linkpick in both lists. If anything later
+  # takes one back (a browser's "make default" rewrites mimeapps.list), some
+  # apps bypass Linkpick, so report setup as missing and offer it again.
+  for list in "$HOME/.config/hyprland-mimeapps.list" "$HOME/.config/mimeapps.list"; do
+    for scheme in http https; do
+      if ! grep -qx "x-scheme-handler/$scheme=omarchy-linkpick.desktop" "$list" 2>/dev/null; then
+        echo missing
+        return
+      fi
+    done
+  done
 
   src="$PLUGIN_DIR"
   [[ -f $src/bin/omarchy-linkpick ]] || src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

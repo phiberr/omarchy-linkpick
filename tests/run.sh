@@ -37,8 +37,18 @@ STUB
 printf '#!/usr/bin/env bash\nexit 0\n' >"$T/stub/omarchy"
 chmod +x "$T/stub/"*
 
-export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_STATE_HOME="$T/home/.local/state"
+export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_STATE_HOME="$T/home/.local/state" \
+  XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache"
 export PATH="$T/stub:$PATH"
+
+# install/uninstall write and rm -rf under these. A session that exports one we
+# forgot to override would point them at the real home, so refuse to run.
+for var in HOME XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME; do
+  case "${!var}" in
+    "$T"/*|"$T") ;;
+    *) echo "refusing to run: $var=${!var} is outside the test directory" >&2; exit 1 ;;
+  esac
+done
 unset OMARCHY_LINKPICK_WRAP
 LP="$T/repo/bin/omarchy-linkpick"
 HIST="$XDG_STATE_HOME/omarchy-linkpick/history.json"
@@ -163,6 +173,13 @@ echo '# changed' >>"$T/repo/wrappers/xdg-open"
 check "status reports setup=outdated when a plugin file changed" "[[ \$(setup_of) == outdated ]]"
 "$LP" install >/dev/null
 check "re-running install clears outdated" "[[ \$(setup_of) == ok ]]"
+chrome_mime "$HOME/.config/mimeapps.list"
+check "status reports setup=missing when a browser takes back mimeapps.list" "[[ \$(setup_of) == missing ]]"
+"$LP" install >/dev/null
+sed -i '/^x-scheme-handler\/http=/d' "$HOME/.config/hyprland-mimeapps.list"
+check "status reports setup=missing when the http line is gone" "[[ \$(setup_of) == missing ]]"
+"$LP" install >/dev/null
+check "re-running install restores setup=ok" "[[ \$(setup_of) == ok ]]"
 PLUGIN_PATH="$XDG_CONFIG_HOME/omarchy/plugins/io.github.phiberr.linkpick"
 "$LP" uninstall --keep-plugin >/dev/null
 check "uninstall --keep-plugin leaves the plugin directory" "[[ -f '$PLUGIN_PATH/manifest.json' ]]"
