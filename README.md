@@ -69,7 +69,10 @@ Setup changes only files in your home directory and needs no root access. It wil
 
 - Install wrappers at `~/.local/bin/xdg-open` and
   `~/.local/bin/omarchy-cmd-default-browser` (shadowing the system
-  `xdg-open` and Omarchy's default-browser helper)
+  `xdg-open` and Omarchy's default-browser helper). If you already have a
+  file at either path, it is moved to
+  `~/.local/state/omarchy-linkpick/displaced/` first, and uninstall puts it
+  back
 - Install `~/.local/bin/omarchy-linkpick` and the native messaging host
 - Install a user desktop entry and point both `hyprland-mimeapps.list` and
   `mimeapps.list` at `omarchy-linkpick.desktop` for `http` and `https`
@@ -197,6 +200,16 @@ launchers. They do not open a browser, call the real `xdg-open`, or touch an
 installed Linkpick.
 
 ## Changelog
+
+### 0.4.1
+
+- Setup no longer overwrites an existing `~/.local/bin/xdg-open` or
+  `omarchy-cmd-default-browser` that is not Linkpick's: it is saved under
+  `~/.local/state/omarchy-linkpick/displaced/` and restored on uninstall.
+  Uninstall removes a wrapper only while it is still Linkpick's, so one
+  installed after setup is left alone.
+- README: describe setup without naming a privilege tool, which the
+  marketplace security baseline matched as a privilege request.
 
 ### 0.4.0
 

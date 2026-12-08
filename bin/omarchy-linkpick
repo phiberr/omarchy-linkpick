@@ -11,6 +11,7 @@ CONFIG_FILE="$CONFIG_DIR/config.json"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-linkpick"
 HISTORY_FILE="$STATE_DIR/history.json"
 PREV_MIME_FILE="$STATE_DIR/previous-mimeapps-handlers.json"
+DISPLACED_DIR="$STATE_DIR/displaced"
 PLUGIN_ID="io.github.phiberr.linkpick"
 PLUGIN_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$PLUGIN_ID"
 LEGACY_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-linksheet"
@@ -731,6 +732,54 @@ restore_mime_http_handler() {
     "$mime"
 }
 
+# The wrappers go in ~/.local/bin under names another tool (or the user) may
+# already use. Linkpick's own copies say so in their header; anything else
+# found there is someone else's and must survive install and uninstall.
+is_linkpick_wrapper() {
+  [[ -f $1 ]] && grep -qiE 'linkpick|linksheet' "$1" 2>/dev/null
+}
+
+# Put a wrapper in place, moving a foreign file (or link) at that path into
+# DISPLACED_DIR first so uninstall can restore it. An earlier saved original
+# is never overwritten: a re-run of install would otherwise replace it with
+# whatever sits there now.
+install_wrapper() {
+  local src="$1" dest="$2" name saved
+  name=$(basename "$dest")
+  saved="$DISPLACED_DIR/$name"
+  if [[ -e $dest || -L $dest ]] && ! is_linkpick_wrapper "$dest"; then
+    mkdir -p "$DISPLACED_DIR"
+    if [[ -e $saved || -L $saved ]]; then
+      echo "Kept $dest aside as $saved.$(date +%s) (an earlier original is already saved)." >&2
+      mv -- "$dest" "$saved.$(date +%s)"
+    else
+      mv -- "$dest" "$saved"
+      echo "Saved your existing $dest as $saved; uninstall puts it back." >&2
+    fi
+  fi
+  install -m 755 "$src" "$dest"
+}
+
+# Remove a wrapper only while it is still Linkpick's, then restore the
+# original install saved. A file something else put there after setup is
+# left alone, and so is the saved original, which would otherwise overwrite it.
+uninstall_wrapper() {
+  local dest="$1" name saved
+  name=$(basename "$dest")
+  saved="$DISPLACED_DIR/$name"
+  if [[ -e $dest || -L $dest ]] && ! is_linkpick_wrapper "$dest"; then
+    if [[ -e $saved || -L $saved ]]; then
+      echo "Left $dest in place: it is not Linkpick's. Your earlier original is still at $saved." >&2
+    fi
+    return 0
+  fi
+  rm -f -- "$dest"
+  if [[ -e $saved || -L $saved ]]; then
+    mv -- "$saved" "$dest"
+    echo "Restored your original $dest."
+  fi
+}
+
 install_files() {
   local root
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -740,8 +789,8 @@ install_files() {
     "$CONFIG_DIR" "$EXT_INSTALL_DIR"
 
   install -m 755 "$root/bin/omarchy-linkpick" "$HOME/.local/bin/omarchy-linkpick"
-  install -m 755 "$root/wrappers/xdg-open" "$HOME/.local/bin/xdg-open"
-  install -m 755 "$root/wrappers/omarchy-cmd-default-browser" \
+  install_wrapper "$root/wrappers/xdg-open" "$HOME/.local/bin/xdg-open"
+  install_wrapper "$root/wrappers/omarchy-cmd-default-browser" \
     "$HOME/.local/bin/omarchy-cmd-default-browser"
   local helper_path="$HOME/.local/bin/omarchy-linkpick"
   sed "s|__LINKPICK_EXEC__|$helper_path|g" \
@@ -812,8 +861,8 @@ uninstall_files() {
   # directory from inside the running shell would pull the panel out from
   # under itself. A full uninstall from a terminal removes it too.
   local keep_plugin="${1-}"
-  rm -f "$HOME/.local/bin/xdg-open"
-  rm -f "$HOME/.local/bin/omarchy-cmd-default-browser"
+  uninstall_wrapper "$HOME/.local/bin/xdg-open"
+  uninstall_wrapper "$HOME/.local/bin/omarchy-cmd-default-browser"
   rm -f "$HOME/.local/bin/omarchy-linkpick" "$HOME/.local/bin/omarchy-linksheet"
   rm -f "$HOME/.local/share/applications/omarchy-linkpick.desktop" \
         "$HOME/.local/share/applications/omarchy-linksheet.desktop"

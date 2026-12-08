@@ -227,7 +227,7 @@ Panel {
             width: parent.width
             leftPadding: Style.space(12)
             color: root.dim
-            text: "• Add xdg-open and default-browser wrappers to ~/.local/bin, and put that folder first on your PATH"
+            text: "• Add xdg-open and default-browser wrappers to ~/.local/bin (saving any you already have), and put that folder first on your PATH"
           }
 
           Text {
