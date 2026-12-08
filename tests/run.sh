@@ -151,5 +151,27 @@ MIME
 check "http(s) lines go into [Default Applications] when [Added Associations] is last" \
   "https_in_default '$HOME/.config/mimeapps.list'"
 
+echo "# 6. Setup state for the bar panel's one-click setup"
+setup_of() { "$LP" status | jq -r .setup; }
+reset
+"$LP" uninstall --keep-plugin >/dev/null
+check "status reports setup=missing before install" "[[ \$(setup_of) == missing ]]"
+check "status reports path_ok as a boolean" "[[ \$(\"$LP\" status | jq -r '.path_ok | type') == boolean ]]"
+"$LP" install >/dev/null
+check "status reports setup=ok after install" "[[ \$(setup_of) == ok ]]"
+echo '# changed' >>"$T/repo/wrappers/xdg-open"
+check "status reports setup=outdated when a plugin file changed" "[[ \$(setup_of) == outdated ]]"
+"$LP" install >/dev/null
+check "re-running install clears outdated" "[[ \$(setup_of) == ok ]]"
+PLUGIN_PATH="$XDG_CONFIG_HOME/omarchy/plugins/io.github.phiberr.linkpick"
+"$LP" uninstall --keep-plugin >/dev/null
+check "uninstall --keep-plugin leaves the plugin directory" "[[ -f '$PLUGIN_PATH/manifest.json' ]]"
+check "uninstall --keep-plugin removes the desktop entry" "[[ ! -e '$HOME/.local/share/applications/omarchy-linkpick.desktop' ]]"
+check "status reports setup=missing after uninstall --keep-plugin" "[[ \$(setup_of) == missing ]]"
+"$LP" install >/dev/null
+"$LP" uninstall >/dev/null
+check "plain uninstall still removes the plugin directory" "[[ ! -e '$PLUGIN_PATH' ]]"
+check "uninstall rejects unknown flags" "! \"$LP\" uninstall --bogus >/dev/null 2>&1"
+
 echo "# $pass passed, $fail failed"
 (( fail == 0 ))

@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import qs.Commons
 import qs.Ui
 
 BarWidget {
@@ -7,14 +8,39 @@ BarWidget {
   moduleName: "io.github.phiberr.linkpick"
 
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
-  property bool enabled: true
+  // Not "enabled": that is Item.enabled, and setting it false would stop the
+  // icon taking clicks whenever interception is off.
+  property bool intercepting: true
+
+  // "missing" until link handling is wired up, "outdated" after a plugin
+  // update changed the helper files, "ok" otherwise ("" before the first
+  // status read). The icon asks for attention until setup is done.
+  property string setupState: ""
+  readonly property bool needsSetup: setupState === "missing" || setupState === "outdated"
+
+  // The helper bundled with this plugin. Called by absolute path because
+  // ~/.local/bin/omarchy-linkpick only exists after setup, and is not on the
+  // shell's PATH until the next login.
+  readonly property string helper: decodeURIComponent(Qt.resolvedUrl("bin/omarchy-linkpick").toString().replace(/^file:\/\//, ""))
+
+  // On a left/right bar the button takes the bar's thickness and stacks along
+  // its height, so the open-panel mark runs along the vertical axis there and
+  // is sized to the icon, not the whole slot.
+  readonly property real indicatorExtent: Math.max(Style.space(10), Math.round(Style.bar.iconSlot * 0.55))
+  readonly property real openPanelIndicatorWidth: root.vertical ? 0 : indicatorExtent
+  readonly property real openPanelIndicatorHeight: root.vertical ? indicatorExtent : 0
+
+  // Forwarded so the bar can switch between neighbouring panels in the same
+  // section (Bar.requestPopout prefers closeForPopoutSwitch over close).
+  readonly property bool popoutSwitchClosing: panelLoader.item ? panelLoader.item.popoutSwitchClosing === true : false
+  function closeForPopoutSwitch() { if (panelLoader.item) panelLoader.item.closeForPopoutSwitch() }
 
   function open() { if (panelLoader.item) panelLoader.item.open() }
   function close() { if (panelLoader.item) panelLoader.item.close() }
   function togglePanel() { if (panelLoader.item) panelLoader.item.toggle() }
 
   function injectPanel() {
-    var target = panelLoader.item
+    const target = panelLoader.item
     if (!target) return
     if ("bar" in target) target.bar = root.bar
     if ("settings" in target) target.settings = root.settings
@@ -36,13 +62,14 @@ BarWidget {
 
   Process {
     id: statusProc
-    command: ["omarchy-linkpick", "status"]
+    command: [root.helper, "status"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         try {
-          var data = JSON.parse(text || "{}")
-          root.enabled = data.enabled === true
+          const data = JSON.parse(text || "{}")
+          root.intercepting = data.enabled === true
+          root.setupState = typeof data.setup === "string" ? data.setup : ""
         } catch (e) {}
       }
     }
@@ -81,8 +108,9 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: "󰌹"
-    tooltipText: root.enabled ? "Linkpick (on)" : "Linkpick (off)"
-    active: root.opened
-    onPressed: function(b) { root.togglePanel() }
+    tooltipText: root.needsSetup ? "Linkpick: click to finish setup"
+      : (root.intercepting ? "Linkpick (on)" : "Linkpick (off)")
+    active: root.opened || root.needsSetup
+    onPressed: function(mouseButton) { root.togglePanel() }
   }
 }

@@ -26,7 +26,7 @@ Usage: omarchy-linkpick <command> [args]
 Commands:
   open <url>                 Route a URL (chooser / rules / browser)
   clipboard                  Open the first http(s) URL on the clipboard
-  status                     Print enabled/ask/strip and config path
+  status                     Print settings and setup state as JSON
   enable | disable           Toggle interception
   set-ask <on|off>           Ask when no always rule matches
   set-strip <on|off>         Strip common tracking query params
@@ -34,7 +34,8 @@ Commands:
   preferred <host> <handler|ask|clear>
   handlers                   List handler ids (config + Chrome profiles)
   install                    Install wrapper, desktop entry, mime defaults, plugin
-  uninstall                  Restore mime defaults; leave config
+  uninstall [--keep-plugin]  Restore mime defaults; leave config
+                             (--keep-plugin leaves the bar plugin in place)
   doctor                     Check PATH, mime, Chrome profiles, and config
 EOF
 }
@@ -807,6 +808,10 @@ EOF
 }
 
 uninstall_files() {
+  # The bar panel's "Undo setup" passes keep-plugin: deleting the plugin
+  # directory from inside the running shell would pull the panel out from
+  # under itself. A full uninstall from a terminal removes it too.
+  local keep_plugin="${1-}"
   rm -f "$HOME/.local/bin/xdg-open"
   rm -f "$HOME/.local/bin/omarchy-cmd-default-browser"
   rm -f "$HOME/.local/bin/omarchy-linkpick" "$HOME/.local/bin/omarchy-linksheet"
@@ -828,15 +833,21 @@ uninstall_files() {
   restore_mime_http_handler "$HOME/.config/hyprland-mimeapps.list"
   restore_generic_mime_http_handler
 
-  if [[ -e $PLUGIN_DIR ]]; then
-    rm -rf "$PLUGIN_DIR"
+  if [[ $keep_plugin != keep-plugin ]]; then
+    if [[ -e $PLUGIN_DIR ]]; then
+      rm -rf "$PLUGIN_DIR"
+    fi
+    rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.phiberr.linksheet"
+    rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/phiberr.linksheet"
   fi
-  rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.phiberr.linksheet"
-  rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/phiberr.linksheet"
 
   update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
-  echo "Uninstalled wrappers, helper, desktop entry, extension, native host, and plugin $PLUGIN_ID."
+  if [[ $keep_plugin == keep-plugin ]]; then
+    echo "Uninstalled wrappers, helper, desktop entry, extension, and native host. Kept plugin $PLUGIN_ID."
+  else
+    echo "Uninstalled wrappers, helper, desktop entry, extension, native host, and plugin $PLUGIN_ID."
+  fi
   echo "Restored hyprland-mimeapps.list http(s) to omarchy-browser.desktop."
   echo "Restored mimeapps.list http(s) to the handlers recorded at install, or omarchy-browser.desktop."
   echo "Left user config at $CONFIG_FILE and history under $STATE_DIR."
@@ -844,9 +855,47 @@ uninstall_files() {
   echo "Restart Chromium/Chrome to drop the unloaded extension."
 }
 
+# Whether link handling is wired up: "missing" before install (or after
+# uninstall), "outdated" when the installed copies differ from the plugin's
+# files (an `omarchy plugin update` does not re-run install), else "ok".
+setup_state() {
+  local bin="$HOME/.local/bin" src pair from to
+  if [[ ! -x $bin/omarchy-linkpick \
+        || ! -f $HOME/.local/share/applications/omarchy-linkpick.desktop ]] \
+     || ! grep -qx 'x-scheme-handler/https=omarchy-linkpick.desktop' \
+          "$HOME/.config/hyprland-mimeapps.list" 2>/dev/null; then
+    echo missing
+    return
+  fi
+
+  src="$PLUGIN_DIR"
+  [[ -f $src/bin/omarchy-linkpick ]] || src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  for pair in \
+    "bin/omarchy-linkpick:$bin/omarchy-linkpick" \
+    "bin/omarchy-linkpick-host:$bin/omarchy-linkpick-host" \
+    "wrappers/xdg-open:$bin/xdg-open" \
+    "wrappers/omarchy-cmd-default-browser:$bin/omarchy-cmd-default-browser" \
+    "browser/chrome-extension:$EXT_INSTALL_DIR"; do
+    from="$src/${pair%%:*}" to="${pair#*:}"
+    [[ -e $from ]] || continue
+    if ! diff -rq "$from" "$to" >/dev/null 2>&1; then
+      echo outdated
+      return
+    fi
+  done
+  echo ok
+}
+
+# True once the session PATH puts ~/.local/bin ahead of /usr/bin (after the
+# first logout/login following install), so the xdg-open wrapper is used.
+path_ok() {
+  [[ $(type -P xdg-open || true) == "$HOME/.local/bin/xdg-open" ]]
+}
+
 cmd_doctor() {
   ensure_config
   echo "config:   $CONFIG_FILE"
+  echo "setup:    $(setup_state)"
   echo "enabled:  $(config_get '.enabled')"
   echo "ask:      $(config_get '.ask_by_default')"
   echo "strip:    $(config_get '.strip_tracking')"
@@ -881,9 +930,12 @@ main() {
     clipboard) cmd_clipboard ;;
     status)
       ensure_config
-      jq -n --slurpfile cfg "$CONFIG_FILE" --argjson dyn "$(chrome_profile_handlers_json)" '
+      jq -n --slurpfile cfg "$CONFIG_FILE" --argjson dyn "$(chrome_profile_handlers_json)" \
+        --arg setup "$(setup_state)" --argjson path_ok "$(path_ok && echo true || echo false)" '
         $cfg[0] as $c
         | {
+            setup: $setup,
+            path_ok: $path_ok,
             enabled: $c.enabled,
             ask_by_default: $c.ask_by_default,
             strip_tracking: $c.strip_tracking,
@@ -921,7 +973,13 @@ main() {
       merged_handlers_json | jq -r '.[] | "\(.id)\t\(.name)\t\((.hosts // [])|join(","))\t\(.source // "config")"'
       ;;
     install) install_files ;;
-    uninstall) uninstall_files ;;
+    uninstall)
+      case "${1-}" in
+        "") uninstall_files ;;
+        --keep-plugin) uninstall_files keep-plugin ;;
+        *) echo "Usage: omarchy-linkpick uninstall [--keep-plugin]" >&2; exit 2 ;;
+      esac
+      ;;
     doctor) cmd_doctor ;;
     -h|--help|help|"") usage ;;
     *)
