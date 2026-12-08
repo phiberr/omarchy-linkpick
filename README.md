@@ -65,7 +65,7 @@ the bar.
 
 ### What setup changes
 
-Setup does not use `sudo`, but it will:
+Setup changes only files in your home directory and needs no root access. It will:
 
 - Install wrappers at `~/.local/bin/xdg-open` and
   `~/.local/bin/omarchy-cmd-default-browser` (shadowing the system
