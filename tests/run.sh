@@ -190,5 +190,42 @@ check "status reports setup=missing after uninstall --keep-plugin" "[[ \$(setup_
 check "plain uninstall still removes the plugin directory" "[[ ! -e '$PLUGIN_PATH' ]]"
 check "uninstall rejects unknown flags" "! \"$LP\" uninstall --bogus >/dev/null 2>&1"
 
+echo "# 7. Foreign wrappers in ~/.local/bin survive install and uninstall"
+XO="$HOME/.local/bin/xdg-open" DB="$HOME/.local/bin/omarchy-cmd-default-browser"
+DISP="$XDG_STATE_HOME/omarchy-linkpick/displaced"
+reset
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+rm -rf "$DISP"
+printf '#!/bin/sh\n# my own xdg-open\n' >"$XO"
+printf '#!/bin/sh\n# my own default browser\n' >"$DB"
+chmod +x "$XO" "$DB"
+"$LP" install >/dev/null 2>&1
+check "install saves a foreign xdg-open" "grep -q 'my own xdg-open' '$DISP/xdg-open'"
+check "install saves a foreign omarchy-cmd-default-browser" "grep -q 'my own default browser' '$DISP/omarchy-cmd-default-browser'"
+check "install still puts Linkpick's xdg-open in place" "grep -q linkpick '$XO'"
+"$LP" install >/dev/null 2>&1
+check "re-running install keeps the saved original" "grep -q 'my own xdg-open' '$DISP/xdg-open'"
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+check "uninstall restores the original xdg-open" "grep -q 'my own xdg-open' '$XO' && [[ -x '$XO' ]]"
+check "uninstall restores the original omarchy-cmd-default-browser" "grep -q 'my own default browser' '$DB'"
+check "uninstall clears the saved copy once restored" "[[ ! -e '$DISP/xdg-open' ]]"
+
+reset
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+rm -rf "$DISP" "$XO"
+printf '#!/bin/sh\n# original before setup\n' >"$XO"
+"$LP" install >/dev/null 2>&1
+printf '#!/bin/sh\n# installed after setup\n' >"$XO"
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+check "uninstall leaves a wrapper installed after setup alone" "grep -q 'installed after setup' '$XO'"
+check "uninstall keeps the earlier original saved when it cannot restore it" "grep -q 'original before setup' '$DISP/xdg-open'"
+
+reset
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+rm -rf "$DISP" "$XO" "$DB"
+"$LP" install >/dev/null 2>&1
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+check "with nothing there before, uninstall removes Linkpick's wrappers" "[[ ! -e '$XO' && ! -e '$DB' ]]"
+
 echo "# $pass passed, $fail failed"
 (( fail == 0 ))
