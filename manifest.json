@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.phiberr.linkpick",
   "name": "Linkpick",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "author": "phiberr",
   "license": "MIT",
   "description": "Stop sending every link to the same browser. When a link opens anywhere on your desktop (a chat app, a terminal, an Electron app, even a Chrome app window), Linkpick asks where it should go: your YouTube or X web app, a specific Chrome profile, a private window, or the clipboard. Pick Just once, or choose Always or Prefer for that site and it routes there silently from then on. Short links are expanded and utm_/fbclid trackers stripped. Click the bar icon once to finish setup.",

@@ -70,9 +70,11 @@ Setup changes only files in your home directory and needs no root access. It wil
 - Install wrappers at `~/.local/bin/xdg-open` and
   `~/.local/bin/omarchy-cmd-default-browser` (shadowing the system
   `xdg-open` and Omarchy's default-browser helper). If you already have a
-  file at either path, it is moved to
+  file at either path that is not one of Linkpick's own wrappers (checked by
+  exact content, not by name), it is moved to
   `~/.local/state/omarchy-linkpick/displaced/` first, and uninstall puts it
-  back
+  back. A copy saved by an earlier setup is kept there with a timestamp, never
+  overwritten
 - Install `~/.local/bin/omarchy-linkpick` and the native messaging host
 - Install a user desktop entry and point both `hyprland-mimeapps.list` and
   `mimeapps.list` at `omarchy-linkpick.desktop` for `http` and `https`
@@ -200,6 +202,16 @@ launchers. They do not open a browser, call the real `xdg-open`, or touch an
 installed Linkpick.
 
 ## Changelog
+
+### 0.4.2
+
+- A file in `~/.local/bin` counts as Linkpick's wrapper only if it is exactly
+  one Linkpick has shipped. Before, any script that mentioned Linkpick (one
+  that calls `omarchy-linkpick`, say) was treated as Linkpick's, so setup
+  replaced it without saving it and uninstall deleted it.
+- Running setup again over a different file no longer leaves it in a copy
+  uninstall never restores: uninstall puts back the file from just before the
+  last setup, and older saved copies stay in `displaced/` with a timestamp.
 
 ### 0.4.1
 

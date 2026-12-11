@@ -227,5 +227,38 @@ rm -rf "$DISP" "$XO" "$DB"
 "$LP" uninstall --keep-plugin >/dev/null 2>&1
 check "with nothing there before, uninstall removes Linkpick's wrappers" "[[ ! -e '$XO' && ! -e '$DB' ]]"
 
+# Ownership is by exact content, not by name: a user script that calls
+# omarchy-linkpick is still the user's.
+reset
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+rm -rf "$DISP" "$XO" "$DB"
+printf '#!/bin/sh\n# mine: try omarchy-linkpick, then firefox\nexec omarchy-linkpick open "$@"\n' >"$XO"
+chmod +x "$XO"
+"$LP" install >/dev/null 2>&1
+check "install saves a foreign script that mentions Linkpick" "grep -q 'mine: try omarchy-linkpick' '$DISP/xdg-open'"
+check "and puts Linkpick's exact wrapper in its place" "cmp -s '$XO' '$T/repo/wrappers/xdg-open'"
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+check "uninstall restores that script" "grep -q 'mine: try omarchy-linkpick' '$XO'"
+
+for w in "$ROOT"/wrappers/*; do
+  sum=$(sha256sum "$w" | cut -d' ' -f1)
+  check "the helper recognises the shipped $(basename "$w")" "grep -q '$sum' '$ROOT/bin/omarchy-linkpick'"
+done
+
+# A second setup over a different foreign file: uninstall restores the newest,
+# and the older saved copy is moved aside, not lost.
+reset
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+rm -rf "$DISP" "$XO" "$DB"
+printf '#!/bin/sh\n# first original\n' >"$XO"
+"$LP" install >/dev/null 2>&1
+printf '#!/bin/sh\n# second original\n' >"$XO"
+"$LP" install >/dev/null 2>&1
+check "a second setup saves the newer foreign file" "grep -q 'second original' '$DISP/xdg-open'"
+check "and moves the earlier saved copy aside" "grep -lq 'first original' '$DISP'/xdg-open.*"
+"$LP" uninstall --keep-plugin >/dev/null 2>&1
+check "uninstall restores the file from just before the last setup" "grep -q 'second original' '$XO'"
+check "the earlier saved copy is kept" "grep -lq 'first original' '$DISP'/xdg-open.*"
+
 echo "# $pass passed, $fail failed"
 (( fail == 0 ))

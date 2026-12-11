@@ -733,51 +733,84 @@ restore_mime_http_handler() {
 }
 
 # The wrappers go in ~/.local/bin under names another tool (or the user) may
-# already use. Linkpick's own copies say so in their header; anything else
-# found there is someone else's and must survive install and uninstall.
+# already use. A file there is Linkpick's only if it is byte-for-byte a
+# wrapper some release shipped: a script that merely mentions Linkpick (one
+# that calls omarchy-linkpick, say) is someone else's and must survive install
+# and uninstall. When a file in wrappers/ changes, add its new sha256 here and
+# keep the old ones, so an upgrade still recognises what the last release
+# installed; tests/run.sh fails if a shipped wrapper is missing.
+LINKPICK_WRAPPER_SHA256=(
+  514c63d1d7f56f4d0af6f628d1b7560ebe3ffd9b9421acbb256426164ad29050 # xdg-open, LinkSheet 0.1
+  e6cd864cf21a4156959cd627133717501ed49a748672453a9ed76e601bfac151 # xdg-open, Linkpick rename
+  474c74c64b930f367c0f53bd154b7710257c2624bca09ed8bb33a1ba4f0f1b85 # xdg-open, local paths kept
+  1b2793e8bd2247ef62c7b09542f03bdb20f73a86549e22cf941f02a2374fc218 # default-browser, LinkSheet 0.1
+  eae38e879dd317bb71f7fbf998a9def7d147c0b786e6d26d93d3f68ed87448b7 # default-browser, Linkpick rename
+  b7473d9431fc9712c78314718a9eb62298084e309d46913afac59bc1a2d4814f # default-browser, MIT notice
+)
+
+# $1 is the file to judge; $2, if given, the wrapper this copy of Linkpick
+# ships, which also counts (it may be a local, unreleased edit).
 is_linkpick_wrapper() {
-  [[ -f $1 ]] && grep -qiE 'linkpick|linksheet' "$1" 2>/dev/null
+  local sum known
+  [[ -f $1 && ! -L $1 ]] || return 1
+  [[ -n ${2-} ]] && cmp -s -- "$1" "$2" && return 0
+  sum=$(sha256sum -- "$1" 2>/dev/null) || return 1
+  sum=${sum%% *}
+  for known in "${LINKPICK_WRAPPER_SHA256[@]}"; do
+    [[ $sum == "$known" ]] && return 0
+  done
+  return 1
 }
 
-# Put a wrapper in place, moving a foreign file (or link) at that path into
-# DISPLACED_DIR first so uninstall can restore it. An earlier saved original
-# is never overwritten: a re-run of install would otherwise replace it with
-# whatever sits there now.
+# Put a wrapper in place, moving a foreign file (or link) at that path to
+# DISPLACED_DIR/<name> first, so uninstall can restore whatever was there just
+# before this setup. A copy saved by an earlier setup is never overwritten: it
+# moves to <name>.<timestamp> beside it, and uninstall says where it is.
 install_wrapper() {
-  local src="$1" dest="$2" name saved
+  local src="$1" dest="$2" name saved stamp archived n=1
   name=$(basename "$dest")
   saved="$DISPLACED_DIR/$name"
-  if [[ -e $dest || -L $dest ]] && ! is_linkpick_wrapper "$dest"; then
+  if [[ -e $dest || -L $dest ]] && ! is_linkpick_wrapper "$dest" "$src"; then
     mkdir -p "$DISPLACED_DIR"
     if [[ -e $saved || -L $saved ]]; then
-      echo "Kept $dest aside as $saved.$(date +%s) (an earlier original is already saved)." >&2
-      mv -- "$dest" "$saved.$(date +%s)"
-    else
-      mv -- "$dest" "$saved"
-      echo "Saved your existing $dest as $saved; uninstall puts it back." >&2
+      stamp=$(date +%Y%m%d-%H%M%S)
+      archived="$saved.$stamp"
+      while [[ -e $archived || -L $archived ]]; do archived="$saved.$stamp-$((n++))"; done
+      mv -- "$saved" "$archived"
+      echo "Moved the copy of $dest saved by an earlier setup to $archived." >&2
     fi
+    mv -- "$dest" "$saved"
+    echo "Saved your existing $dest as $saved; uninstall puts it back." >&2
   fi
   install -m 755 "$src" "$dest"
 }
 
-# Remove a wrapper only while it is still Linkpick's, then restore the
-# original install saved. A file something else put there after setup is
-# left alone, and so is the saved original, which would otherwise overwrite it.
+# Remove a wrapper only while it is still Linkpick's, then restore the copy
+# install saved. A file something else put there after setup is left alone,
+# and so is the saved copy, which would otherwise overwrite it. Copies older
+# setups moved aside are kept and pointed out, never deleted.
 uninstall_wrapper() {
-  local dest="$1" name saved
+  local src="$1" dest="$2" name saved older=()
   name=$(basename "$dest")
   saved="$DISPLACED_DIR/$name"
-  if [[ -e $dest || -L $dest ]] && ! is_linkpick_wrapper "$dest"; then
+  shopt -s nullglob
+  older=("$saved".*)
+  shopt -u nullglob
+  if [[ -e $dest || -L $dest ]] && ! is_linkpick_wrapper "$dest" "$src"; then
     if [[ -e $saved || -L $saved ]]; then
       echo "Left $dest in place: it is not Linkpick's. Your earlier original is still at $saved." >&2
     fi
-    return 0
+  else
+    rm -f -- "$dest"
+    if [[ -e $saved || -L $saved ]]; then
+      mv -- "$saved" "$dest"
+      echo "Restored your original $dest."
+    fi
   fi
-  rm -f -- "$dest"
-  if [[ -e $saved || -L $saved ]]; then
-    mv -- "$saved" "$dest"
-    echo "Restored your original $dest."
+  if ((${#older[@]})); then
+    echo "Older copies of $dest saved by earlier setups are still in $DISPLACED_DIR." >&2
   fi
+  return 0
 }
 
 install_files() {
@@ -860,9 +893,11 @@ uninstall_files() {
   # The bar panel's "Undo setup" passes keep-plugin: deleting the plugin
   # directory from inside the running shell would pull the panel out from
   # under itself. A full uninstall from a terminal removes it too.
-  local keep_plugin="${1-}"
-  uninstall_wrapper "$HOME/.local/bin/xdg-open"
-  uninstall_wrapper "$HOME/.local/bin/omarchy-cmd-default-browser"
+  local keep_plugin="${1-}" root
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  uninstall_wrapper "$root/wrappers/xdg-open" "$HOME/.local/bin/xdg-open"
+  uninstall_wrapper "$root/wrappers/omarchy-cmd-default-browser" \
+    "$HOME/.local/bin/omarchy-cmd-default-browser"
   rm -f "$HOME/.local/bin/omarchy-linkpick" "$HOME/.local/bin/omarchy-linksheet"
   rm -f "$HOME/.local/share/applications/omarchy-linkpick.desktop" \
         "$HOME/.local/share/applications/omarchy-linksheet.desktop"
